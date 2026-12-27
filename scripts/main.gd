@@ -7,6 +7,7 @@ const BUILDING_COUNT := 0
 var player: CharacterBody3D
 var camera: Camera3D
 var buildings: Array[Node3D] = []
+var cars: Array[Node3D] = []
 var move_touch_id := -1
 var move_touch_origin := Vector2.ZERO
 var move_touch_vector := Vector2.ZERO
@@ -22,6 +23,7 @@ func _ready() -> void:
 	_setup_input()
 	_setup_world()
 	_create_city()
+	_create_cars()
 	_create_player()
 	_create_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -191,6 +193,55 @@ func _make_building(pos: Vector3, size: Vector3, tint: Color) -> Node3D:
 		root.add_child(roof)
 	return root
 
+func _create_cars() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var colors := [Color(0.72, 0.12, 0.10), Color(0.12, 0.30, 0.72), Color(0.82, 0.72, 0.18), Color(0.24, 0.26, 0.27), Color(0.12, 0.48, 0.30)]
+	for i in 36:
+		var car := Node3D.new()
+		car.name = "AbandonedCar"
+		var x := rng.randf_range(-105.0, 105.0)
+		var z := rng.randf_range(-105.0, 105.0)
+		if Vector2(x, z).length() < 15.0:
+			z += 22.0
+		car.position = Vector3(x, 0.0, z)
+		car.rotation.y = rng.randf_range(-PI, PI)
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = colors[rng.randi_range(0, colors.size() - 1)]
+		paint.metallic = 0.28
+		paint.roughness = 0.48
+		var glass := StandardMaterial3D.new()
+		glass.albedo_color = Color(0.12, 0.20, 0.24, 0.82)
+		glass.metallic = 0.2
+		glass.roughness = 0.18
+		_add_car_box(car, Vector3(0, 0.78, 0), Vector3(4.4, 1.0, 2.0), paint)
+		_add_car_box(car, Vector3(-0.25, 1.48, 0), Vector3(2.35, 0.72, 1.72), glass)
+		var tire_mat := StandardMaterial3D.new()
+		tire_mat.albedo_color = Color(0.035, 0.04, 0.045)
+		for wx in [-1.35, 1.35]:
+			for wz in [-1.02, 1.02]:
+				var wheel := MeshInstance3D.new()
+				var wheel_mesh := CylinderMesh.new()
+				wheel_mesh.top_radius = 0.43
+				wheel_mesh.bottom_radius = 0.43
+				wheel_mesh.height = 0.24
+				wheel.mesh = wheel_mesh
+				wheel.rotation.z = PI / 2.0
+				wheel.position = Vector3(wx, 0.43, wz)
+				wheel.material_override = tire_mat
+				car.add_child(wheel)
+		cars.append(car)
+		add_child(car)
+
+func _add_car_box(parent: Node3D, pos: Vector3, size: Vector3, material: Material) -> void:
+	var part := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	part.mesh = mesh
+	part.position = pos
+	part.material_override = material
+	parent.add_child(part)
+
 func _create_road_markings() -> void:
 	var road_mat := StandardMaterial3D.new()
 	road_mat.albedo_color = Color(0.12, 0.13, 0.15)
@@ -238,6 +289,26 @@ func _create_player() -> void:
 	_add_capsule(player, Vector3(0.48, 0.9, 0.0), 0.43, 1.8, fur)
 	_add_sphere(player, Vector3(-0.5, 0.28, -0.30), Vector3(0.55, 0.28, 0.78), cream)
 	_add_sphere(player, Vector3(0.5, 0.28, -0.30), Vector3(0.55, 0.28, 0.78), cream)
+	var boot_mat := StandardMaterial3D.new()
+	boot_mat.albedo_color = Color(0.95, 0.68, 0.08)
+	boot_mat.roughness = 0.28
+	for side in [-1.0, 1.0]:
+		var boot := MeshInstance3D.new()
+		var boot_mesh := BoxMesh.new()
+		boot_mesh.size = Vector3(1.05, 0.72, 1.65)
+		boot.mesh = boot_mesh
+		boot.position = Vector3(side * 0.52, 0.34, -0.48)
+		boot.material_override = boot_mat
+		player.add_child(boot)
+		var cuff := MeshInstance3D.new()
+		var cuff_mesh := CylinderMesh.new()
+		cuff_mesh.top_radius = 0.48
+		cuff_mesh.bottom_radius = 0.48
+		cuff_mesh.height = 0.22
+		cuff.mesh = cuff_mesh
+		cuff.position = Vector3(side * 0.52, 0.78, -0.12)
+		cuff.material_override = boot_mat
+		player.add_child(cuff)
 	var tail := _add_capsule(player, Vector3(0, 2.5, 1.15), 0.38, 2.4, fur, Vector3(1.0, 0, 0))
 	_add_sphere(player, Vector3(0.95, 2.5, 1.15), Vector3(0.48, 0.48, 0.48), cream)
 	var body_collision := CollisionShape3D.new()
@@ -305,21 +376,70 @@ func _stomp() -> void:
 	if stomp_cooldown > 0.0:
 		return
 	stomp_cooldown = 0.75
-	var target: Node3D
-	var best_distance := 12.0
-	for building in buildings:
-		if not is_instance_valid(building):
+	var target_car: Node3D
+	var best_car_distance := 15.0
+	for car in cars:
+		if not is_instance_valid(car):
 			continue
-		var distance := Vector2(building.global_position.x - player.global_position.x, building.global_position.z - player.global_position.z).length()
-		if distance < best_distance:
-			best_distance = distance
-			target = building
-	if target:
-		_destroy_building(target)
-		score += 100
-		if is_instance_valid(score_label):
-			score_label.text = "РАЗРУШЕНИЯ: %d" % score
+		var distance := Vector2(car.global_position.x - player.global_position.x, car.global_position.z - player.global_position.z).length()
+		if distance < best_car_distance:
+			best_car_distance = distance
+			target_car = car
+	if target_car:
+		_destroy_car(target_car)
+		score += 250
+	else:
+		var target: Node3D
+		var best_distance := 12.0
+		for building in buildings:
+			if not is_instance_valid(building):
+				continue
+			var distance := Vector2(building.global_position.x - player.global_position.x, building.global_position.z - player.global_position.z).length()
+			if distance < best_distance:
+				best_distance = distance
+				target = building
+		if target:
+			_destroy_building(target)
+			score += 100
+	if is_instance_valid(score_label):
+		score_label.text = "РАЗРУШЕНИЯ: %d" % score
 	_spawn_stomp_ring()
+
+func _destroy_car(car: Node3D) -> void:
+	var center := car.global_position
+	var crushed := MeshInstance3D.new()
+	var shell := BoxMesh.new()
+	shell.size = Vector3(3.8, 0.42, 1.8)
+	crushed.mesh = shell
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.28, 0.30, 0.32)
+	metal.metallic = 0.45
+	crushed.material_override = metal
+	crushed.position = center + Vector3(0, 0.28, 0)
+	crushed.rotation.y = car.rotation.y
+	add_child(crushed)
+	var debris_mat := StandardMaterial3D.new()
+	debris_mat.albedo_color = Color(0.12, 0.14, 0.16)
+	for i in 7:
+		var chunk := RigidBody3D.new()
+		var mesh_instance := MeshInstance3D.new()
+		var piece := BoxMesh.new()
+		piece.size = Vector3(randf_range(0.25, 0.7), randf_range(0.15, 0.4), randf_range(0.2, 0.55))
+		mesh_instance.mesh = piece
+		mesh_instance.material_override = debris_mat
+		chunk.add_child(mesh_instance)
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = piece.size
+		collision.shape = shape
+		chunk.add_child(collision)
+		chunk.position = center + Vector3(randf_range(-2, 2), randf_range(0.4, 1.4), randf_range(-1, 1))
+		add_child(chunk)
+		chunk.apply_central_impulse(Vector3(randf_range(-4, 4), randf_range(2, 6), randf_range(-4, 4)))
+		get_tree().create_timer(5.0).timeout.connect(chunk.queue_free)
+	cars.erase(car)
+	car.queue_free()
+	get_tree().create_timer(2.5).timeout.connect(crushed.queue_free)
 
 func _destroy_building(building: Node3D) -> void:
 	var size: Vector3 = building.get_meta("building_size", Vector3(6, 10, 6))
