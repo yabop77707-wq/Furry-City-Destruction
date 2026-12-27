@@ -19,11 +19,30 @@ var touch_move_active := false
 var stomp_cooldown := 0.0
 
 func _ready() -> void:
+	_setup_input()
 	_setup_world()
 	_create_city()
 	_create_player()
 	_create_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _setup_input() -> void:
+	_bind_key("move_forward", KEY_W)
+	_bind_key("move_forward", KEY_UP)
+	_bind_key("move_back", KEY_S)
+	_bind_key("move_back", KEY_DOWN)
+	_bind_key("move_left", KEY_A)
+	_bind_key("move_left", KEY_LEFT)
+	_bind_key("move_right", KEY_D)
+	_bind_key("move_right", KEY_RIGHT)
+	_bind_key("stomp", KEY_SPACE)
+
+func _bind_key(action_name: String, keycode: Key) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	var key_event := InputEventKey.new()
+	key_event.physical_keycode = keycode
+	InputMap.action_add_event(action_name, key_event)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
